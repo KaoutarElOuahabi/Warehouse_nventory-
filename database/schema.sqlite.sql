@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS physical_counts (
     deleted_at DATETIME NULL,
     last_edited_by INTEGER NULL,
     last_edited_at DATETIME NULL,
-    control_note TEXT NULL
+    control_note TEXT NULL,
+    pallet_hus INTEGER NULL
 );
 CREATE INDEX IF NOT EXISTS idx_phys_addr ON physical_counts(address_id);
 CREATE INDEX IF NOT EXISTS idx_phys_hu ON physical_counts(hu);

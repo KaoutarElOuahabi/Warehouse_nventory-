@@ -5,6 +5,7 @@ use App\Core\Auth;
 use App\Core\Database;
 use App\Core\Response;
 use App\Services\AddressService;
+use App\Services\ComparisonService;
 use App\Services\StockLookupService;
 use App\Services\UnitService;
 
@@ -30,6 +31,7 @@ $hu = isset($data['hu']) ? trim((string)$data['hu']) : '';
 $partNumber = trim((string)$data['part_number']);
 $rawQuantity = $data['quantity'];
 $clientUnit = isset($data['unit']) ? trim((string)$data['unit']) : '';
+$palletHus = read_pallet_hus($data);
 
 if (!$huNotAvailable && $hu === '') {
     Response::error('Handling Unit is required unless "HU NOT AVAILABLE" is checked.', 422);
@@ -77,8 +79,11 @@ if (!$huNotAvailable && $hu !== '') {
 }
 if ($expectedForHu) {
     $authoritativeUnit = $expectedForHu['unit'];
+    $partNumber = $expectedForHu['part_number'];
 } else {
-    $authoritativeUnit = resolve_part($partNumber, $clientUnit)['unit'];
+    $part = resolve_part($partNumber, $clientUnit);
+    $authoritativeUnit = $part['unit'];
+    $partNumber = $part['part_number'];
 }
 
 $validation = UnitService::validateQuantity($rawQuantity, $authoritativeUnit);
@@ -86,9 +91,15 @@ if (!$validation['valid']) {
     Response::error($validation['error'], 422);
 }
 $quantity = $validation['value'];
+if ($palletHus !== null) {
+    $quantity = round($quantity * $palletHus, 4); // per HU × number of HUs
+}
 
 $signal = 'RECORDED';
-if ($expectedForHu !== null && $addressId !== null && (int)$expectedForHu['address_id'] === $addressId) {
+if ($palletHus !== null || ComparisonService::pnHasPallet($addressId, $partNumber, $huNotAvailable ? null : $hu)) {
+    // Pallet (or extra HU of a part number counted as a pallet): blind signal on the part number total at this address, as if saved.
+    $signal = ComparisonService::pnSignal($addressId, $partNumber, $quantity, $huNotAvailable ? null : $hu);
+} elseif ($expectedForHu !== null && $addressId !== null && (int)$expectedForHu['address_id'] === $addressId) {
     $sameQty = abs((float)$expectedForHu['quantity'] - $quantity) < 0.0005;
     $signal = $sameQty ? 'MATCH' : 'DIFFERENCE';
 }
@@ -97,6 +108,7 @@ Response::ok([
     'signal' => $signal,
     'unit' => $authoritativeUnit,
     'quantity' => $quantity,
+    'pallet_hus' => $palletHus,
     'already_here' => $alreadyHere,
     'counted_elsewhere' => array_values(array_unique($countedElsewhere)),
 ]);

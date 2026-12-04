@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS physical_counts (
     last_edited_by INT NULL,
     last_edited_at DATETIME NULL,
     control_note TEXT NULL,
+    pallet_hus INT NULL,
     hu_active VARCHAR(64) GENERATED ALWAYS AS (CASE WHEN is_deleted = 0 THEN hu ELSE NULL END) VIRTUAL,
     CONSTRAINT fk_phys_addr FOREIGN KEY (address_id) REFERENCES addresses(id) ON DELETE CASCADE,
     CONSTRAINT fk_phys_entered_by FOREIGN KEY (entered_by) REFERENCES users(id),

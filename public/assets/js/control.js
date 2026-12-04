@@ -55,6 +55,7 @@ const STATUS_BADGES = {
   UNEXPECTED: ['badge-unexpected', 'UNEXPECTED'],
   WRONG_LOCATION: ['badge-unexpected', 'WRONG LOCATION'],
   HU_LABEL_MISSING: ['badge-diff', 'NO HU LABEL'],
+  IN_PALLET: ['badge-match', 'IN PALLET'],
 };
 
 function badgeFor(status) {
@@ -91,8 +92,9 @@ function renderLines(lines, summary) {
       + (l.sap_address ? `<div class="hint">SAP address: ${escapeHtml(l.sap_address)}</div>` : '');
     const physical = qtyCell(l.physical_part_number, l.physical_quantity, l.physical_unit)
       + (l.found_at ? `<div class="hint">Counted at: ${escapeHtml(l.found_at)}</div>` : '');
-    const rowClass = l.status === 'MATCH' ? 'match' : '';
+    const rowClass = (l.status === 'MATCH' || l.status === 'IN_PALLET') ? 'match' : '';
     const huLabel = escapeHtml(l.hu || '') + (l.hu_not_available ? `${l.hu ? '<br>' : ''}<span class="hint">(no HU label)</span>` : '') || '—';
+    const pNote = palletNote(l);
     let actions = '';
     if (l.status !== 'MATCH') {
       const i = currentLines.push(l) - 1;
@@ -100,10 +102,10 @@ function renderLines(lines, summary) {
         actions += `<button class="btn-secondary btn-sm" data-act="edit" data-i="${i}">Edit</button> `;
         actions += `<button class="btn-danger btn-sm" data-act="remove" data-i="${i}">Remove</button> `;
       }
-      actions += `<button class="btn-secondary btn-sm" data-act="confirm" data-i="${i}">Confirm real</button>`;
+      if (l.status !== 'IN_PALLET') actions += `<button class="btn-secondary btn-sm" data-act="confirm" data-i="${i}">Confirm real</button>`;
     }
     return `<tr class="${rowClass}">
-      <td>${huLabel}</td><td>${expected}</td><td>${physical}</td>
+      <td>${huLabel}${pNote ? `<div class="hint">${escapeHtml(pNote)}</div>` : ''}</td><td>${expected}</td><td>${physical}</td>
       <td>${badgeFor(l.status)}${l.action ? `<div class="hint">${escapeHtml(l.action)}</div>` : ''}</td>
       <td style="white-space:nowrap">${actions}</td>
     </tr>`;
@@ -134,7 +136,10 @@ async function openCorrect(line) {
   const changedPn = pn.trim() !== String(line.physical_part_number || '');
   const unit = changedPn ? await unitForNewPn(pn.trim()) : '';
   if (unit === null) return;
-  const qty = prompt(`Quantity (${unit || line.physical_unit}):`, formatQty(line.physical_quantity));
+  // A pallet line shows the part number total; the editable row is the scanned HU × N.
+  const own = line.pallet ? line.pallet_line_quantity : line.physical_quantity;
+  const label = line.pallet_hus ? `Total quantity for the ${line.pallet_hus} HU of this pallet` : 'Quantity';
+  const qty = prompt(`${label} (${unit || line.physical_unit}):`, formatQty(own));
   if (qty === null) return;
   const parsed = parseQuantityText(qty);
   if (parsed.error) { alert(parsed.error); return; }

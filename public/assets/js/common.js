@@ -103,7 +103,8 @@ function pnSummaryTable(lines) {
   };
   for (const l of lines) {
     if (l.expected_quantity !== null && l.expected_quantity !== undefined) pnRow(l.expected_part_number, l.expected_unit).sap += Number(l.expected_quantity);
-    if (l.physical_quantity !== null && l.physical_quantity !== undefined) pnRow(l.physical_part_number, l.physical_unit).counted += Number(l.physical_quantity);
+    // IN_PALLET lines are already inside their pallet line's counted total.
+    if (!l.in_pallet_total && l.physical_quantity !== null && l.physical_quantity !== undefined) pnRow(l.physical_part_number, l.physical_unit).counted += Number(l.physical_quantity);
   }
   const round = (v) => Math.round(v * 10000) / 10000;
   const rows = [...byPn.values()].map(r => {
@@ -115,6 +116,13 @@ function pnSummaryTable(lines) {
       + `<td>${escapeHtml(formatQty(round(r.counted)))} ${unit}</td><td>${result}</td></tr>`;
   }).join('');
   return `<table><thead><tr><th>Part number</th><th>SAP total</th><th>Counted total</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+// Short pallet note for an HU line: "Pallet: 41 HU counted (SAP: 40 HU)".
+function palletNote(l) {
+  if (l.pallet) return `Pallet: ${l.counted_hus} HU counted (SAP: ${l.sap_hus} HU)`;
+  if (l.in_pallet_total) return l.pallet_hus ? `Pallet of ${l.pallet_hus} HU` : 'Part of pallet total';
+  return '';
 }
 
 function escapeHtml(str) {

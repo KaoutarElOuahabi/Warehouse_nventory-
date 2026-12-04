@@ -97,6 +97,23 @@ function validate_hu_format(string $hu): string
 }
 
 /**
+ * Pallet count: how many identical HUs (same part number, same quantity each) one
+ * count line stands for. null = a normal single-HU line. The quantity sent with
+ * it is per HU; the stored quantity is per HU × pallet_hus.
+ */
+function read_pallet_hus(array $data): ?int
+{
+    $raw = $data['pallet_hus'] ?? null;
+    if ($raw === null || $raw === '' || (string)$raw === '1') {
+        return null;
+    }
+    if (!preg_match('/^\d+$/', trim((string)$raw)) || (int)$raw < 2 || (int)$raw > 9999) {
+        Response::error('Number of HUs on the pallet must be a whole number from 2 to 9999.', 422);
+    }
+    return (int)$raw;
+}
+
+/**
  * Part number + unit for a counted line. A part number from the stock upload uses
  * its known unit. A part number that is not in the upload is still accepted (the
  * goal is to count whatever is found), with the unit the user chose.

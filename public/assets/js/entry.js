@@ -119,6 +119,8 @@ async function isKnownAddressMatch(code) {
   });
 
   document.getElementById('unitSelect').addEventListener('change', onQuantityInput);
+  document.getElementById('palletMode').addEventListener('change', onPalletToggle);
+  document.getElementById('palletHusInput').addEventListener('input', onQuantityInput);
   document.getElementById('quantityInput').addEventListener('input', onQuantityInput);
   document.getElementById('quantityInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onConfirmClick(); } });
   document.getElementById('confirmBtn').addEventListener('click', onConfirmClick);
@@ -348,8 +350,34 @@ function resetHuForm() {
   showAutoPnField('—', true);
   setUnitField('—', true);
   togglePnMode(false);
-  onQuantityInput();
+  document.getElementById('palletMode').checked = false;
+  document.getElementById('palletHusInput').value = '';
+  onPalletToggle();
   document.getElementById('huInput').focus();
+}
+
+// ---------- Pallet: one scanned HU stands for N identical HUs ----------
+function palletOn() {
+  return document.getElementById('palletMode').checked;
+}
+
+function onPalletToggle() {
+  const on = palletOn();
+  document.getElementById('palletBox').style.display = on ? 'block' : 'none';
+  document.getElementById('qtyLabel').textContent = on ? 'QUANTITY PER HU *' : 'QUANTITY *';
+  if (on) document.getElementById('palletHusInput').focus();
+  onQuantityInput();
+}
+
+// Number of HUs typed for the pallet: {value} or {error}; value null when pallet is off.
+function palletCount() {
+  if (!palletOn()) return { value: null };
+  const raw = document.getElementById('palletHusInput').value.trim();
+  if (!raw) return { error: 'Enter the number of HUs on the pallet.' };
+  if (!/^\d+$/.test(raw) || Number(raw) < 2 || Number(raw) > 9999) {
+    return { error: 'Number of HUs: a whole number from 2 to 9999.' };
+  }
+  return { value: Number(raw) };
 }
 
 function togglePnMode(manual) {
@@ -548,7 +576,16 @@ function onQuantityInput() {
     el.className = 'hint hint-err';
     return;
   }
-  el.textContent = `Will record: ${formatQty(q.value)} ${getUnitValue()}`.trim();
+  const unit = getUnitValue();
+  const pc = palletCount();
+  if (pc.error) {
+    el.textContent = pc.error;
+    el.className = 'hint hint-err';
+    return;
+  }
+  el.textContent = pc.value
+    ? `Will record: ${pc.value} HU × ${formatQty(q.value)} = ${formatQty(Math.round(q.value * pc.value * 10000) / 10000)} ${unit}`.trim()
+    : `Will record: ${formatQty(q.value)} ${unit}`.trim();
   el.className = 'hint hint-ok';
 }
 
@@ -565,6 +602,7 @@ function currentFormData() {
     part_number: partNumber,
     unit: getUnitValue(),
     quantity: document.getElementById('quantityInput').value.trim(),
+    pallet_hus: palletOn() ? document.getElementById('palletHusInput').value.trim() : null,
   };
 }
 
@@ -598,12 +636,15 @@ async function onConfirmClick() {
   }
   const q = checkQuantity();
   if (q.error) return showBanner('err', q.error);
-  if (q.value >= 10000 && !confirm(`Large quantity: ${formatQty(q.value)} ${form.unit}.\n\nIs this correct?`)) return;
+  const pc = palletCount();
+  if (pc.error) return showBanner('err', pc.error);
+  const total = pc.value ? q.value * pc.value : q.value;
+  if (total >= 10000 && !confirm(`Large quantity: ${formatQty(total)} ${form.unit}.\n\nIs this correct?`)) return;
 
   btn.disabled = true;
   try {
     const pre = await apiPost('/api/entry/precheck.php', form);
-    const newQty = `${formatQty(pre.quantity)} ${pre.unit}`;
+    const newQty = (pre.pallet_hus ? `${pre.pallet_hus} HU × ${formatQty(q.value)} = ` : '') + `${formatQty(pre.quantity)} ${pre.unit}`;
     if (pre.already_here && !confirm(
       `HU ${form.hu} is already recorded at this address (${formatQty(pre.already_here.quantity)} ${pre.already_here.unit}).\n\nReplace it with ${newQty}?`
     )) return;
@@ -637,7 +678,11 @@ async function onConfirmClick() {
 async function saveCount(form) {
   try {
     const res = await apiPost('/api/entry/confirm.php', form);
-    const recorded = `${form.hu || 'NO HU'} · ${formatQty(parseQuantityText(form.quantity).value)} ${res.unit}`;
+    const perHu = parseQuantityText(form.quantity).value;
+    const n = Number(form.pallet_hus) || 0;
+    const recorded = `${form.hu || 'NO HU'} · ` + (n > 1
+      ? `pallet ${n} HU × ${formatQty(perHu)} = ${formatQty(Math.round(perHu * n * 10000) / 10000)} ${res.unit}`
+      : `${formatQty(perHu)} ${res.unit}`);
     resetHuForm();
     showBanner(res.signal === 'DIFFERENCE' ? 'warn' : 'ok',
       res.signal === 'DIFFERENCE' ? `⚠ Recorded (${recorded}) — difference noted for Control.` : `✓ COUNT RECORDED (${recorded})`);
@@ -663,6 +708,7 @@ async function refreshCounts(keepBanner = false) {
         <div class="count-main">
           <div class="code">${escapeHtml(r.hu || 'NO HU LABEL')}</div>
           <div class="meta">PN ${escapeHtml(r.part_number)}</div>
+          ${r.pallet_hus ? `<div class="meta"><b>Pallet: ${r.pallet_hus} HU × ${escapeHtml(formatQty(Math.round(r.quantity / r.pallet_hus * 10000) / 10000))}</b></div>` : ''}
           <div class="meta">${escapeHtml(r.entered_by_name || '')} · ${escapeHtml(String(r.entered_at || '').slice(11, 16))}</div>
         </div>
         <div class="count-side">
@@ -689,7 +735,7 @@ function openEditLine(id) {
     <label>PART NUMBER</label>
     <input type="text" id="editPn" autocomplete="off" value="${escapeHtml(r.part_number)}" ${r.pn_editable ? '' : 'disabled'}>
     ${r.pn_editable ? '' : '<div class="hint">Part Number comes from SAP for this HU. Wrong HU? Delete this line and scan the right one.</div>'}
-    <label>QUANTITY (${escapeHtml(r.unit)})</label>
+    <label>${r.pallet_hus ? `TOTAL QUANTITY FOR THE ${r.pallet_hus} HU (${escapeHtml(r.unit)})` : `QUANTITY (${escapeHtml(r.unit)})`}</label>
     <input type="text" id="editQty" inputmode="decimal" autocomplete="off" value="${escapeHtml(formatQty(r.quantity))}">
     <div id="editMsg" class="hint hint-err"></div>
     <div style="display:flex;gap:8px;margin-top:14px">

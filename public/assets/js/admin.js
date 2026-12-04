@@ -203,6 +203,7 @@ const STATUS_TEXT = {
   MATCH: 'Match', QUANTITY_DIFFERENCE: 'Quantity difference', PN_DIFFERENCE: 'Part number difference',
   MISSING: 'Missing (in SAP, not found)', UNEXPECTED: 'Unexpected (found, not in SAP)',
   WRONG_LOCATION: 'Wrong location', HU_LABEL_MISSING: 'HU label missing',
+  IN_PALLET: 'Included in pallet total',
 };
 
 // Codes are written as text cells (leading zeros kept), quantities as number
@@ -224,15 +225,15 @@ async function exportResultsXlsx() {
     const s = (v) => (v === null || v === undefined) ? '' : String(v);
     const n = (v) => (v === null || v === undefined) ? '' : Number(v);
 
-    const lineHeader = ['Address', 'HU', 'Status', 'SAP action', 'SAP Part Number', 'SAP Qty', 'Counted Part Number', 'Counted Qty',
+    const lineHeader = ['Address', 'HU', 'Pallet', 'Status', 'SAP action', 'SAP Part Number', 'SAP Qty', 'Counted Part Number', 'Counted Qty',
       'Unit', 'Difference (counted - SAP)', 'SAP address of HU', 'HU also counted at', 'No HU label', 'Counted by', 'Address status'];
     const lineRow = (l) => [
-      s(l.address), s(l.hu), STATUS_TEXT[l.status] || l.status, s(l.action),
+      s(l.address), s(l.hu), palletNote(l), STATUS_TEXT[l.status] || l.status, s(l.action),
       s(l.expected_part_number), n(l.expected_quantity), s(l.physical_part_number), n(l.physical_quantity),
       s(l.physical_unit || l.expected_unit), l.status === 'MATCH' ? 0 : n(l.difference),
       s(l.sap_address), s(l.found_at), l.hu_not_available ? 'yes' : '', s(l.counted_by), s(l.address_status),
     ];
-    const lineWidths = [14, 16, 26, 60, 18, 10, 18, 10, 8, 12, 14, 16, 10, 18, 26];
+    const lineWidths = [14, 16, 28, 26, 60, 18, 10, 18, 10, 8, 12, 14, 16, 10, 18, 26];
 
     // Only final results may be posted in SAP: an address not counted or not
     // yet controlled must never produce a "post the loss" line.
@@ -241,7 +242,7 @@ async function exportResultsXlsx() {
       NOT_STARTED: 'Not counted yet', IN_PROGRESS: 'Counting not completed',
       COMPLETED_CONTROL_REQUIRED: 'Waiting for Control', CONTROL_IN_PROGRESS: 'Control in progress',
     };
-    const diffs = data.lines.filter(l => l.status !== 'MATCH' && FINAL.includes(l.address_status));
+    const diffs = data.lines.filter(l => l.status !== 'MATCH' && l.status !== 'IN_PALLET' && FINAL.includes(l.address_status));
     const notFinished = data.addresses.filter(a => !FINAL.includes(a.status));
 
     const wb = XLSX.utils.book_new();
@@ -505,7 +506,7 @@ function renderAddresses() {
 async function viewAddress(code) {
   const data = await apiGet('/api/admin/address_detail.php?code=' + encodeURIComponent(code));
   const lines = data.lines.map(l => `<tr>
-      <td>${escapeHtml(l.hu || '(no HU)')}</td>
+      <td>${escapeHtml(l.hu || '(no HU)')}${palletNote(l) ? `<div class="hint">${escapeHtml(palletNote(l))}</div>` : ''}</td>
       <td>${l.expected_quantity !== null ? escapeHtml(l.expected_part_number) + ' — ' + escapeHtml(formatQty(l.expected_quantity)) + ' ' + escapeHtml(l.expected_unit) : '—'}</td>
       <td>${l.physical_quantity !== null ? escapeHtml(l.physical_part_number) + ' — ' + escapeHtml(formatQty(l.physical_quantity)) + ' ' + escapeHtml(l.physical_unit) : '—'}</td>
       <td>${escapeHtml(STATUS_TEXT[l.status] || l.status)}${l.action ? `<div class="hint">${escapeHtml(l.action)}</div>` : ''}</td>

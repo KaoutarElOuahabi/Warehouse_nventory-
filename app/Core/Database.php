@@ -23,6 +23,11 @@ class Database
                 $dsn = 'sqlite:' . ($config['sqlite_path'] ?? __DIR__ . '/../storage/database.sqlite');
                 $pdo = new PDO($dsn);
                 $pdo->exec('PRAGMA foreign_keys = ON');
+                // Local SQLite has no migrate.php: add columns newer than the database file.
+                $cols = array_column($pdo->query('PRAGMA table_info(physical_counts)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                if ($cols && !in_array('pallet_hus', $cols, true)) {
+                    $pdo->exec('ALTER TABLE physical_counts ADD COLUMN pallet_hus INTEGER NULL');
+                }
             } else {
                 $host = $config['host'] ?? '127.0.0.1';
                 $port = (int)($config['port'] ?? 3306);

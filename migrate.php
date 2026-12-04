@@ -90,6 +90,15 @@ try {
         fwrite(STDERR, '[migrate] warning: could not add physical_counts uniqueness guard: ' . $e->getMessage() . PHP_EOL);
     }
 
+    // Pallet counts: number of identical HUs a count line stands for (NULL = one HU).
+    $hasPallet = $pdo->query(
+        "SELECT COUNT(*) c FROM information_schema.columns
+         WHERE table_schema = DATABASE() AND table_name = 'physical_counts' AND column_name = 'pallet_hus'"
+    )->fetch();
+    if ((int)$hasPallet['c'] === 0) {
+        $pdo->exec('ALTER TABLE physical_counts ADD COLUMN pallet_hus INT NULL');
+    }
+
     // One HU, one stored form: 300xxxxxx (not 0300…/H300…/H0300…), so scans, counts and
     // the SAP comparison always match. UPDATE IGNORE leaves a count alone if the short
     // form is already counted at the same address (unique guard). Non-fatal.

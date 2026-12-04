@@ -26,6 +26,25 @@ class ComparisonService
         $expectedRows = StockLookupService::expectedForAddress($addressId);
         $physicalRows = self::activePhysicalForAddress($addressId);
 
+        // Pallet counts (one line = N identical HUs): every part number that has a
+        // pallet line at this address is compared on its total, not HU by HU.
+        $lines = [];
+        $palletPns = [];
+        foreach ($physicalRows as $row) {
+            if ((int)($row['pallet_hus'] ?? 0) > 1) {
+                $palletPns[strtoupper((string)$row['part_number'])] = true;
+            }
+        }
+        if ($palletPns) {
+            $isPallet = static fn($row) => isset($palletPns[strtoupper((string)$row['part_number'])]);
+            $lines = self::palletLines(
+                array_values(array_filter($expectedRows, $isPallet)),
+                array_values(array_filter($physicalRows, $isPallet))
+            );
+            $expectedRows = array_values(array_filter($expectedRows, static fn($r) => !$isPallet($r)));
+            $physicalRows = array_values(array_filter($physicalRows, static fn($r) => !$isPallet($r)));
+        }
+
         $expectedByHu = [];
         foreach ($expectedRows as $row) {
             $expectedByHu[normalize_hu((string)$row['hu'])] = $row;
@@ -41,7 +60,6 @@ class ComparisonService
             }
         }
 
-        $lines = [];
         $unmatchedExpected = [];
 
         foreach ($expectedByHu as $hu => $exp) {
@@ -126,19 +144,32 @@ class ComparisonService
         }
 
         $matchCount = 0;
+        $inPallet = 0;
         foreach ($lines as $l) {
             if ($l['status'] === 'MATCH') {
                 $matchCount++;
+            } elseif ($l['status'] === 'IN_PALLET') {
+                $inPallet++;
             }
         }
-        $issueCount = count($lines) - $matchCount;
+        $issueCount = count($lines) - $matchCount - $inPallet;
 
-        usort($lines, function ($a, $b) {
-            if (($a['status'] === 'MATCH') !== ($b['status'] === 'MATCH')) {
-                return $a['status'] === 'MATCH' ? 1 : -1;
+        // Issues first, matches last; a pallet total keeps its IN_PALLET lines right below it.
+        $blocks = [];
+        foreach ($lines as $l) {
+            if ($l['status'] === 'IN_PALLET' && $blocks) {
+                $blocks[count($blocks) - 1][] = $l;
+            } else {
+                $blocks[] = [$l];
             }
-            return strcmp((string)$a['hu'], (string)$b['hu']);
+        }
+        usort($blocks, function ($a, $b) {
+            if (($a[0]['status'] === 'MATCH') !== ($b[0]['status'] === 'MATCH')) {
+                return $a[0]['status'] === 'MATCH' ? 1 : -1;
+            }
+            return strcmp((string)$a[0]['hu'], (string)$b[0]['hu']);
         });
+        $lines = $blocks ? array_merge(...$blocks) : [];
 
         return [
             'lines' => $lines,
@@ -149,6 +180,109 @@ class ComparisonService
                 'total' => count($lines),
             ],
         ];
+    }
+
+    /**
+     * One total line per pallet part number: SAP total of all its HUs here vs the
+     * counted total (pallet lines + any single-HU lines of that part number).
+     * Status MATCH or QUANTITY_DIFFERENCE; the line points at the first pallet
+     * count so Control can edit it. Other count lines of the part number follow as
+     * IN_PALLET (already inside the total, editable, never an issue on their own).
+     */
+    private static function palletLines(array $expectedRows, array $physicalRows): array
+    {
+        $groups = [];
+        foreach ($expectedRows as $r) {
+            $k = strtoupper((string)$r['part_number']);
+            $groups[$k]['exp'][] = $r;
+        }
+        foreach ($physicalRows as $r) {
+            $k = strtoupper((string)$r['part_number']);
+            $groups[$k]['phys'][] = $r;
+        }
+
+        $lines = [];
+        foreach ($groups as $g) {
+            $exp = $g['exp'] ?? [];
+            $phys = $g['phys'] ?? [];
+            usort($phys, static fn($a, $b) => ((int)($b['pallet_hus'] ?? 0) <=> (int)($a['pallet_hus'] ?? 0)) ?: ((int)$a['id'] <=> (int)$b['id']));
+            $main = $phys[0];
+            $sapQty = array_sum(array_map(static fn($r) => (float)$r['quantity'], $exp));
+            $countQty = array_sum(array_map(static fn($r) => (float)$r['quantity'], $phys));
+            $countedHus = array_sum(array_map(static fn($r) => max(1, (int)($r['pallet_hus'] ?? 0)), $phys));
+            $unit = $exp[0]['unit'] ?? $main['unit'];
+            $pn = $exp[0]['part_number'] ?? $main['part_number'];
+
+            $total = ['part_number' => $pn, 'unit' => $unit, 'quantity' => $sapQty];
+            $counted = $main;
+            $counted['quantity'] = $countQty;
+            $same = abs($sapQty - $countQty) < self::EPSILON;
+            $action = $same ? '' : sprintf(
+                'Pallet count (%d HU counted as a block, %d HU in SAP): adjust SAP stock of %s at this address %s → %s %s (%s%s)',
+                $countedHus, count($exp), $pn, self::fmt($sapQty), self::fmt($countQty), $unit,
+                $countQty > $sapQty ? '+' : '', self::fmt($countQty - $sapQty)
+            );
+            $line = self::line($main['hu'] !== null && $main['hu'] !== '' ? normalize_hu((string)$main['hu']) : null,
+                !$exp ? 'UNEXPECTED' : ($same ? 'MATCH' : 'QUANTITY_DIFFERENCE'), $exp ? $total : null, $counted,
+                $exp ? $action : "Pallet of $pn not in SAP at this address — check and post the found stock in SAP");
+            $line['pallet'] = true;
+            $line['pallet_hus'] = (int)($main['pallet_hus'] ?? 0) ?: null;
+            $line['counted_hus'] = $countedHus;
+            $line['sap_hus'] = count($exp);
+            $line['pallet_line_quantity'] = (float)$main['quantity'];
+            $line['hu_not_available'] = !empty($main['hu_not_available']) || $main['hu'] === null || $main['hu'] === '';
+            $lines[] = $line;
+
+            foreach (array_slice($phys, 1) as $other) {
+                $l = self::line($other['hu'] !== null && $other['hu'] !== '' ? normalize_hu((string)$other['hu']) : null,
+                    'IN_PALLET', null, $other, 'Included in the pallet total of ' . $pn . ' above');
+                $l['in_pallet_total'] = true;
+                $l['pallet_hus'] = (int)($other['pallet_hus'] ?? 0) ?: null;
+                $l['hu_not_available'] = !empty($other['hu_not_available']) || $other['hu'] === null || $other['hu'] === '';
+                $lines[] = $l;
+            }
+        }
+        return $lines;
+    }
+
+    /**
+     * Blind MATCH / DIFFERENCE for a part number total at an address (pallet
+     * counts). With $newQty: as if a line of $newQty were saved, replacing the
+     * active line of $replaceHu (same HU re-scanned).
+     */
+    /** True when this part number already has a pallet count at the address (other than $exceptHu). */
+    public static function pnHasPallet(int $addressId, string $pn, ?string $exceptHu = null): bool
+    {
+        $except = $exceptHu !== null && $exceptHu !== '' ? hu_forms($exceptHu) : [];
+        foreach (self::activePhysicalForAddress($addressId) as $r) {
+            if ((int)($r['pallet_hus'] ?? 0) > 1 && strcasecmp((string)$r['part_number'], $pn) === 0
+                && !($r['hu'] !== null && in_array((string)$r['hu'], $except, true))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function pnSignal(int $addressId, string $pn, ?float $newQty = null, ?string $replaceHu = null): string
+    {
+        $sap = 0.0;
+        foreach (StockLookupService::expectedForAddress($addressId) as $r) {
+            if (strcasecmp((string)$r['part_number'], $pn) === 0) {
+                $sap += (float)$r['quantity'];
+            }
+        }
+        $replace = $replaceHu !== null && $replaceHu !== '' ? hu_forms($replaceHu) : [];
+        $counted = $newQty ?? 0.0;
+        foreach (self::activePhysicalForAddress($addressId) as $r) {
+            if (strcasecmp((string)$r['part_number'], $pn) !== 0) {
+                continue;
+            }
+            if ($newQty !== null && $r['hu'] !== null && in_array((string)$r['hu'], $replace, true)) {
+                continue;
+            }
+            $counted += (float)$r['quantity'];
+        }
+        return abs($sap - $counted) < self::EPSILON ? 'MATCH' : 'DIFFERENCE';
     }
 
     private static function line(?string $hu, string $status, ?array $exp, ?array $phys, string $action): array

@@ -81,7 +81,17 @@ if (php_sapi_name() !== 'cli') { /* still render for control/admin who may want 
       <div class="readonly-field empty" id="unitField">—</div>
       <select id="unitSelect" style="display:none"></select>
 
-      <label>QUANTITY *</label>
+      <div class="checkbox-row">
+        <input type="checkbox" id="palletMode">
+        <label for="palletMode">PALLET: several identical HUs</label>
+      </div>
+      <div id="palletBox" style="display:none">
+        <label class="mt-0">NUMBER OF HUs ON THE PALLET *</label>
+        <input type="text" id="palletHusInput" placeholder="e.g. 41" inputmode="numeric" autocomplete="off">
+        <div class="hint">Scan one HU above, then count the HUs (bags, boxes…) with the same part number and the same quantity each.</div>
+      </div>
+
+      <label id="qtyLabel">QUANTITY *</label>
       <input type="text" id="quantityInput" placeholder="e.g. 12 or 2,5" inputmode="decimal" autocomplete="off">
       <div id="qtyPreview" class="hint"></div>
 
