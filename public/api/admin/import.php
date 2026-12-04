@@ -57,7 +57,9 @@ foreach ($rows as $r) {
         $errors[] = "Row $lineNo: Address \"$address\" looks like an HU number — check the column order in the file.";
         continue;
     }
-    if ($hu === '' && $pn === '' && $unitRaw === '' && $qtyBlank) {
+    // No HU and no part number = empty bin, even if SAP filled a unit or a 0 stock.
+    $qtyZeroOrBlank = $qtyBlank || (is_numeric($qtyRaw) && (float)$qtyRaw == 0.0);
+    if ($hu === '' && $pn === '' && $qtyZeroOrBlank) {
         if ($address !== '') {
             $emptyBins[$address] = true;
         }

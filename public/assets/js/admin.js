@@ -295,7 +295,8 @@ function rowsFromWorkbook(bytes) {
   // 2000, not become the text "2,000").
   const textRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
   const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true });
-  return textRows.map((r, i) => {
+  const headers = (XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })[0] || []).map(String);
+  return applyDefaultUnit(textRows.map((r, i) => {
     const t = normalizeRow(r);
     const raw = normalizeRow(rawRows[i] || {});
     return {
@@ -305,7 +306,7 @@ function rowsFromWorkbook(bytes) {
       unit: String(t.unit ?? '').trim(),
       quantity: typeof raw.quantity === 'number' ? raw.quantity : String(raw.quantity ?? '').trim(),
     };
-  });
+  }), headers);
 }
 
 // CSV is read as plain text so codes keep their leading zeros (PN 002150030000,
@@ -328,8 +329,8 @@ function rowsFromCsv(text) {
     return out.map(v => v.trim());
   };
   const header = split(lines[0]);
-  const qtyIdx = header.findIndex(h => ['quantity', 'qty', 'qte'].includes(h.toLowerCase().replace(/[^a-z0-9]/g, '')));
-  return lines.slice(1).map(line => {
+  const qtyIdx = IMPORT_HEADERS.quantity.map(n => header.findIndex(h => normHeader(h) === n)).find(i => i >= 0) ?? -1;
+  return applyDefaultUnit(lines.slice(1).map(line => {
     let cells = split(line);
     let merged = null;
     if (sep === ',' && qtyIdx === header.length - 1 && cells.length === header.length + 1
@@ -347,26 +348,44 @@ function rowsFromCsv(text) {
       unit: String(r.unit).trim(),
       quantity: merged !== null ? merged : String(r.quantity).trim(),
     };
-  });
+  }), header);
 }
+
+// Accepted header names per field, best match first. Covers the app template
+// and the SAP LX03 export (Storage Bin, Storage Unit, Material, Total Stock,
+// Base Unit of Measure); other LX03 columns (Plant, Batch, …) are ignored.
+const IMPORT_HEADERS = {
+  address: ['address', 'addresscode', 'addr', 'storagebin', 'bin'],
+  hu: ['hu', 'handlingunit', 'handlingunitcode', 'storageunit'],
+  part_number: ['partnumber', 'pn', 'partno', 'material'],
+  unit: ['unit', 'uom', 'unitofmeasure', 'baseunitofmeasure', 'baseunit', 'bun'],
+  quantity: ['quantity', 'qty', 'qte', 'totalstock', 'availablestock'],
+};
+const normHeader = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function normalizeRow(r) {
   // tolerant header matching: Address / address / ADDRESS, "Part Number" / PN, etc.
-  const keys = Object.keys(r);
-  const find = (...names) => {
-    for (const k of keys) {
-      const norm = k.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (names.includes(norm)) return r[k];
-    }
+  const byNorm = {};
+  for (const k of Object.keys(r)) {
+    const n = normHeader(k);
+    if (!(n in byNorm)) byNorm[n] = r[k];
+  }
+  const find = (names) => {
+    for (const n of names) if (n in byNorm) return byNorm[n];
     return '';
   };
-  return {
-    address: find('address', 'addresscode', 'addr'),
-    hu: find('hu', 'handlingunit', 'handlingunitcode'),
-    part_number: find('partnumber', 'pn', 'partno', 'material'),
-    unit: find('unit', 'uom', 'unitofmeasure'),
-    quantity: find('quantity', 'qty', 'qte'),
-  };
+  const out = {};
+  for (const [field, names] of Object.entries(IMPORT_HEADERS)) out[field] = find(names);
+  return out;
+}
+
+// LX03 has no unit unless "Base Unit of Measure" is added to the layout: then
+// every stock row gets PCS (whole numbers) and the preview says so.
+let unitDefaulted = false;
+function applyDefaultUnit(rows, headers) {
+  unitDefaulted = !headers.some(h => IMPORT_HEADERS.unit.includes(normHeader(h)));
+  if (!unitDefaulted) return rows;
+  return rows.map(r => (r.hu || r.part_number) ? { ...r, unit: 'PCS' } : r);
 }
 
 // A code cell stored as a number: use its displayed text when that is pure
@@ -384,6 +403,9 @@ function codeValue(text, raw) {
 function renderPreview(data) {
   const box = document.getElementById('importPreview');
   let html = `<div class="banner ${data.error_count ? 'warn' : 'ok'}">${data.valid_rows} valid stock row(s), ${data.empty_bins || 0} empty bin(s), ${data.error_count} rejected row(s)</div>`;
+  if (unitDefaulted) {
+    html += '<div class="banner warn">No unit column in this file: every line is imported as <b>PCS</b> (whole numbers only). For KG / M / L items, add "Base Unit of Measure" to the LX03 layout in SAP.</div>';
+  }
   if (data.errors.length) {
     html += '<div class="card" style="max-height:200px;overflow:auto"><b>Rejected rows (not imported)</b><ul>' + data.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('') + '</ul></div>';
   }
