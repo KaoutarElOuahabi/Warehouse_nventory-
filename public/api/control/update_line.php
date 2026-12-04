@@ -45,12 +45,13 @@ try {
                     Response::error("HU $hu is already recorded at this address.", 409);
                 }
             }
-            $master = StockLookupService::findPartByNumber(array_key_exists('part_number', $data) ? trim((string)$data['part_number']) : $row['part_number']);
-            if (!$master) {
-                Response::error('Part Number is not in master data.', 422);
-            }
-            $pn = $master['part_number'];
-            $unit = $master['unit'];
+            // Part number not in the stock file: unit sent by Control, else the line's unit.
+            $part = resolve_part(
+                array_key_exists('part_number', $data) ? trim((string)$data['part_number']) : (string)$row['part_number'],
+                trim((string)($data['unit'] ?? '')) ?: (string)$row['unit']
+            );
+            $pn = $part['part_number'];
+            $unit = $part['unit'];
             $qtyRaw = array_key_exists('quantity', $data) ? $data['quantity'] : (float)$row['quantity'];
 
             $validation = UnitService::validateQuantity($qtyRaw, $unit);
@@ -82,12 +83,9 @@ try {
                     Response::error("HU $hu is already recorded at this address — edit that line instead.", 409);
                 }
             }
-            $master = StockLookupService::findPartByNumber(trim((string)$data['part_number']));
-            if (!$master) {
-                Response::error('Part Number is not in master data.', 422);
-            }
-            $data['part_number'] = $master['part_number'];
-            $unit = $master['unit'];
+            $part = resolve_part((string)$data['part_number'], trim((string)($data['unit'] ?? '')));
+            $data['part_number'] = $part['part_number'];
+            $unit = $part['unit'];
             $validation = UnitService::validateQuantity($data['quantity'], $unit);
             if (!$validation['valid']) Response::error($validation['error'], 422);
 

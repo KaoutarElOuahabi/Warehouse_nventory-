@@ -8,22 +8,32 @@ let countRows = new Map();
 
 let html5QrCode = null;
 
+// Units offered when a part number is not in the stock file.
+let pickerUnits = ['PCS', 'KG', 'M', 'L', 'ROLLS'];
+
 async function loadUnits() {
   try {
     const data = await apiGet('/api/entry/units.php');
     if (data.decimal_units && data.decimal_units.length) {
       decimalUnits = data.decimal_units.map(u => String(u).toUpperCase());
     }
+    for (const u of data.units || []) {
+      const v = String(u).toUpperCase();
+      if (v && !pickerUnits.includes(v)) pickerUnits.push(v);
+    }
   } catch (e) { /* keep defaults */ }
+  document.getElementById('unitSelect').innerHTML = '<option value="">Choose the unit…</option>'
+    + pickerUnits.map(u => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('');
 }
 
 function allowsDecimal(unit) {
   return decimalUnits.includes(String(unit || '').toUpperCase());
 }
 
-// Handling Units: 300 + 6 digits or 1000 + 6 digits. Labels/SAP may add "H" or a
-// leading 0 (H300660525, 0300660525) — same HU. Mirrors normalize_hu() in bootstrap.php.
-const HU_PATTERN = /^(300\d{6}|1000\d{6})$/;
+// Handling Units have 10 digits (0300747733, 1000058164). Labels/SAP may add "H" or
+// drop the leading 0 (H0300747733, 300747733) — same HU. Any 10-digit number is
+// accepted so HUs missing from the upload can still be counted. Mirrors bootstrap.php.
+const HU_PATTERN = /^(300\d{6}|\d{10})$/;
 
 function normalizeHu(value) {
   let v = String(value || '').replace(/\s+/g, '').toUpperCase();
@@ -41,12 +51,10 @@ function huFormatError(value, complete = true) {
   let v = String(value || '').replace(/\s+/g, '').toUpperCase();
   if (!v) return null;
   if (v.startsWith('H')) v = v.slice(1);
-  if (!/^\d*$/.test(v)) return 'An HU has digits only (e.g. 300660525, H300660525 or 0300660525). This looks like an address or another code.';
+  if (!/^\d*$/.test(v)) return 'An HU has digits only (e.g. 0300747733). This looks like an address or another code.';
   if (!v) return null;
-  const fits = ['300', '0300', '1000'].some(p => p.startsWith(v.slice(0, p.length)) || v.startsWith(p));
-  if (!fits) return 'An HU starts with 300, 0300 or 1000.';
-  if (v.length > 10) return `An HU has 9 or 10 digits — you typed ${v.length}.`;
-  if (complete && !isHuCode(v)) return `Incomplete HU: 300 + 6 digits (e.g. 300660525) or 0300/1000 + 6 digits.`;
+  if (v.length > 10) return `An HU has 10 digits — you typed ${v.length}.`;
+  if (complete && !isHuCode(v)) return `An HU has 10 digits (e.g. 0300747733) — you typed ${v.length}.`;
   return null;
 }
 
@@ -110,6 +118,7 @@ async function isKnownAddressMatch(code) {
     if (item) selectPn(item.dataset.pn, item.dataset.unit);
   });
 
+  document.getElementById('unitSelect').addEventListener('change', onQuantityInput);
   document.getElementById('quantityInput').addEventListener('input', onQuantityInput);
   document.getElementById('quantityInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); onConfirmClick(); } });
   document.getElementById('confirmBtn').addEventListener('click', onConfirmClick);
@@ -354,18 +363,36 @@ function showAutoPnField(text, empty) {
   f.className = 'readonly-field' + (empty ? ' empty' : '');
 }
 
-// Unit is never chosen by the user: it always comes from SAP (HU) or part master (PN).
+// Unit comes from SAP (HU) or the stock file (PN). Only for a part number that is
+// not in the stock file does the counter choose it (showUnitPicker).
 function setUnitField(text, empty) {
   const f = document.getElementById('unitField');
   f.textContent = text;
   f.className = 'readonly-field' + (empty ? ' empty' : '');
+  f.style.display = 'block';
+  document.getElementById('unitSelect').style.display = 'none';
   onQuantityInput();
 }
 
+function showUnitPicker() {
+  document.getElementById('unitField').style.display = 'none';
+  const sel = document.getElementById('unitSelect');
+  sel.value = '';
+  sel.style.display = 'block';
+  onQuantityInput();
+}
+
+function unitPickerShown() {
+  return document.getElementById('unitSelect').style.display !== 'none';
+}
+
 function getUnitValue() {
+  if (unitPickerShown()) return document.getElementById('unitSelect').value;
   const f = document.getElementById('unitField');
   return f.classList.contains('empty') ? '' : f.textContent.trim();
 }
+
+const NEW_PN_MSG = (pn) => `"${pn}" is not in the stock file — you can still count it: choose its unit below.`;
 
 function onHuInput(e) {
   lastHuLookup = null;
@@ -435,7 +462,7 @@ async function lookupHu(rawHu) {
       document.getElementById('pnMsg').textContent = '';
       setUnitField('—', true);
       document.getElementById('pnInput').focus();
-      setHuMsg(`HU ${hu} is NOT in the imported stock. Check the number on the label — if it is correct, choose the Part Number below.`, 'err');
+      setHuMsg(`HU ${hu} is not in the stock file. Check the label — if it is correct, count it anyway: enter its Part Number and quantity below.`, 'err');
     }
   } catch (e) {
     lastHuLookup = null; // allow a retry of the same HU
@@ -460,7 +487,7 @@ function onPnInput(e) {
 function renderPnSuggestions(results) {
   const box = document.getElementById('pnSuggestions');
   if (!results.length) {
-    box.innerHTML = '<div class="hint hint-err">No matching Part Number in master data.</div>';
+    box.innerHTML = '<div class="hint">No matching Part Number in the stock file — type it in full, then choose its unit.</div>';
     return;
   }
   box.innerHTML = '<div class="card" style="padding:8px;margin-top:6px">' +
@@ -482,7 +509,7 @@ async function resolveTypedPn() {
   if (huFoundLocked) return;
   const pn = document.getElementById('pnInput').value.trim();
   const msg = document.getElementById('pnMsg');
-  if (!pn || getUnitValue()) return;
+  if (!pn || getUnitValue() || unitPickerShown()) return;
   try {
     const data = await apiPost('/api/entry/lookup_pn.php', { part_number: pn });
     if (document.getElementById('pnInput').value.trim() !== pn) return;
@@ -490,7 +517,8 @@ async function resolveTypedPn() {
       msg.textContent = '';
       setUnitField(data.unit, false);
     } else {
-      msg.textContent = `Part Number "${pn}" is not in master data. Pick one from the list.`;
+      msg.textContent = NEW_PN_MSG(pn);
+      showUnitPicker();
     }
   } catch (e) {
     msg.textContent = e.message;
@@ -559,7 +587,15 @@ async function onConfirmClick() {
     if (huErr) return showBanner('err', huErr);
   }
   if (!form.part_number) return showBanner('err', 'Part Number is required.');
-  if (!form.unit) return showBanner('err', 'Select the Part Number from the list so its unit is known.');
+  if (!form.unit && !huFoundLocked && !unitPickerShown()) {
+    await resolveTypedPn(); // typed PN not checked yet: get its unit, or open the unit list
+    form = currentFormData();
+  }
+  if (!form.unit) {
+    return showBanner('err', unitPickerShown()
+      ? 'This Part Number is not in the stock file: choose its unit.'
+      : 'Part Number unit unknown — pick the Part Number from the list.');
+  }
   const q = checkQuantity();
   if (q.error) return showBanner('err', q.error);
   if (q.value >= 10000 && !confirm(`Large quantity: ${formatQty(q.value)} ${form.unit}.\n\nIs this correct?`)) return;

@@ -41,12 +41,6 @@ if ($partNumber === '') {
     Response::error('Part Number is required.', 422);
 }
 
-$masterPart = StockLookupService::findPartByNumber($partNumber);
-if (!$masterPart) {
-    Response::error('Part Number is not in master data. Only known part numbers are allowed.', 422);
-}
-$partNumber = $masterPart['part_number'];
-
 try {
     $address = AddressService::findByCode($addressCode);
     if (!$address) {
@@ -57,23 +51,19 @@ try {
         Response::error(AddressService::lockedMessage($address), 409);
     }
 
-    $authoritativeUnit = null;
+    // HU in the SAP upload: its part number and unit win. Otherwise the typed part
+    // number, with its known unit or (new part number) the unit the user chose.
     $expectedForHu = null;
     if (!$huNotAvailable && $hu !== '') {
         $expectedForHu = StockLookupService::findByHu($hu);
-        if ($expectedForHu) {
-            $authoritativeUnit = $expectedForHu['unit'];
-            $partNumber = $expectedForHu['part_number'];
-        }
     }
-    if ($authoritativeUnit === null) {
-        $authoritativeUnit = $masterPart['unit'];
-    }
-    if ($authoritativeUnit === null) {
-        if ($clientUnit === '') {
-            Response::error('Unit of measure could not be determined from master data. Please select a unit manually.', 422);
-        }
-        $authoritativeUnit = UnitService::normalize($clientUnit);
+    if ($expectedForHu) {
+        $authoritativeUnit = $expectedForHu['unit'];
+        $partNumber = $expectedForHu['part_number'];
+    } else {
+        $part = resolve_part($partNumber, $clientUnit);
+        $partNumber = $part['part_number'];
+        $authoritativeUnit = $part['unit'];
     }
 
     $validation = UnitService::validateQuantity($rawQuantity, $authoritativeUnit);

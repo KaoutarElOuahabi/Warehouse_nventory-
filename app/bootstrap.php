@@ -45,9 +45,10 @@ function require_fields(array $data, array $fields): void
 /**
  * Handling Units: 300 + 6 digits (e.g. 300660525) or 1000 + 6 digits (e.g. 1000058164).
  * Labels/SAP may add an "H" prefix or a leading 0 (H300660525, 0300660525): those are the
- * same HU and are stored in the short form. Mirrored in entry.js (normalizeHu).
+ * same HU and are stored in the short form. Any other 10-digit number is also accepted,
+ * so an HU missing from the SAP upload can still be counted. Mirrored in entry.js.
  */
-const HU_PATTERN = '/^(300\d{6}|1000\d{6})$/';
+const HU_PATTERN = '/^(300\d{6}|\d{10})$/';
 
 function normalize_hu(string $value): string
 {
@@ -90,7 +91,33 @@ function is_hu_format(string $value): bool
 function validate_hu_format(string $hu): string
 {
     if (!is_hu_format($hu)) {
-        Response::error("\"$hu\" is not a Handling Unit. An HU is 300 + 6 digits (e.g. 300660525, also H300660525 or 0300660525) or 1000 + 6 digits.", 422);
+        Response::error("\"$hu\" is not a Handling Unit. An HU has 10 digits (e.g. 0300747733 or 1000058164; also accepted: 300747733, H0300747733).", 422);
     }
     return normalize_hu($hu);
+}
+
+/**
+ * Part number + unit for a counted line. A part number from the stock upload uses
+ * its known unit. A part number that is not in the upload is still accepted (the
+ * goal is to count whatever is found), with the unit the user chose.
+ * @return array{part_number: string, unit: string, in_master: bool}
+ */
+function resolve_part(string $partNumber, string $clientUnit): array
+{
+    $partNumber = trim($partNumber);
+    if ($partNumber === '') {
+        Response::error('Part Number is required.', 422);
+    }
+    $master = \App\Services\StockLookupService::findPartByNumber($partNumber);
+    if ($master && ($master['unit'] ?? '') !== '') {
+        return ['part_number' => $master['part_number'], 'unit' => $master['unit'], 'in_master' => true];
+    }
+    if (strlen($partNumber) > 64) {
+        Response::error('Part Number is too long.', 422);
+    }
+    $unit = \App\Services\UnitService::normalize($clientUnit);
+    if ($unit === '' || !preg_match('/^[A-Z0-9]{1,10}$/', $unit)) {
+        Response::error("Part Number \"$partNumber\" is not in the stock file: choose its unit.", 422);
+    }
+    return ['part_number' => $master['part_number'] ?? $partNumber, 'unit' => $unit, 'in_master' => false];
 }

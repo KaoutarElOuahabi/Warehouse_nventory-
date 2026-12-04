@@ -59,7 +59,7 @@ if (php_sapi_name() !== 'cli') { /* still render for control/admin who may want 
     <div class="card">
       <label class="mt-0">HANDLING UNIT</label>
       <div class="scan-row">
-        <input type="text" id="huInput" placeholder="9 digits, e.g. 300660525" inputmode="numeric" autocomplete="off">
+        <input type="text" id="huInput" placeholder="10 digits, e.g. 0300747733" inputmode="numeric" autocomplete="off">
         <button class="btn-secondary" id="scanHuBtn">📷 Scan</button>
       </div>
       <div id="huMsg" class="hint"></div>
@@ -79,6 +79,7 @@ if (php_sapi_name() !== 'cli') { /* still render for control/admin who may want 
 
       <label>UNIT</label>
       <div class="readonly-field empty" id="unitField">—</div>
+      <select id="unitSelect" style="display:none"></select>
 
       <label>QUANTITY *</label>
       <input type="text" id="quantityInput" placeholder="e.g. 12 or 2,5" inputmode="decimal" autocomplete="off">

@@ -126,16 +126,19 @@ async function refreshCurrentLines() {
   renderLines(data.lines, data.summary);
 }
 
-function openCorrect(line) {
-  const hu = prompt('Handling Unit:', line.hu || '');
+async function openCorrect(line) {
+  const hu = prompt('Handling Unit (10 digits):', line.hu || '');
   if (hu === null) return;
-  const pn = prompt('Part Number (unit is taken from master data):', line.physical_part_number || '');
+  const pn = prompt('Part Number:', line.physical_part_number || '');
   if (pn === null) return;
-  const qty = prompt(`Quantity (${line.physical_unit}):`, formatQty(line.physical_quantity));
+  const changedPn = pn.trim() !== String(line.physical_part_number || '');
+  const unit = changedPn ? await unitForNewPn(pn.trim()) : '';
+  if (unit === null) return;
+  const qty = prompt(`Quantity (${unit || line.physical_unit}):`, formatQty(line.physical_quantity));
   if (qty === null) return;
   const parsed = parseQuantityText(qty);
   if (parsed.error) { alert(parsed.error); return; }
-  updateLine('correct', { physical_id: line.physical_id, hu: hu.trim(), part_number: pn.trim(), quantity: qty.trim() });
+  updateLine('correct', { physical_id: line.physical_id, hu: hu.trim(), part_number: pn.trim(), quantity: qty.trim(), unit });
 }
 
 async function removeLine(physicalId) {
@@ -156,11 +159,24 @@ async function addPhysical() {
   if (!pn || !qty) { alert('Part Number and Quantity are required.'); return; }
   const parsed = parseQuantityText(qty);
   if (parsed.error) { alert(parsed.error); return; }
-  if (await updateLine('add', { hu, part_number: pn, quantity: qty })) {
+  const unit = await unitForNewPn(pn);
+  if (unit === null) return;
+  if (await updateLine('add', { hu, part_number: pn, quantity: qty, unit })) {
     document.getElementById('addHu').value = '';
     document.getElementById('addPn').value = '';
     document.getElementById('addQty').value = '';
   }
+}
+
+// '' when the part number is in the stock file (its unit is used); the unit typed
+// by Control for a part number that is not; null if Control cancelled.
+async function unitForNewPn(pn) {
+  try {
+    const data = await apiPost('/api/entry/lookup_pn.php', { part_number: pn });
+    if (data.unit) return '';
+  } catch (e) { return ''; } // let the server answer
+  const u = prompt(`Part Number "${pn}" is not in the stock file.\nUnit (PCS, KG, M, L, ROLLS…):`, 'PCS');
+  return u === null ? null : u.trim().toUpperCase();
 }
 
 async function updateLine(action, payload) {

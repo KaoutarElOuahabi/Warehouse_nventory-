@@ -41,12 +41,6 @@ if ($partNumber === '') {
     Response::error('Part Number is required.', 422);
 }
 
-$masterPart = StockLookupService::findPartByNumber($partNumber);
-if (!$masterPart) {
-    Response::error('Part Number is not in master data. Only known part numbers are allowed.', 422);
-}
-$partNumber = $masterPart['part_number'];
-
 $address = AddressService::findByCode($addressCode);
 if (!$address) {
     Response::error('Address not found in master data. Use a known address from the imported stock.', 422);
@@ -76,22 +70,15 @@ if (!$huNotAvailable) {
     }
 }
 
-$authoritativeUnit = null;
+// Same rule as confirm.php: SAP HU wins, else typed part number (+ chosen unit if new).
 $expectedForHu = null;
 if (!$huNotAvailable && $hu !== '') {
     $expectedForHu = StockLookupService::findByHu($hu);
-    if ($expectedForHu) {
-        $authoritativeUnit = $expectedForHu['unit'];
-    }
 }
-if ($authoritativeUnit === null) {
-    $authoritativeUnit = $masterPart['unit'];
-}
-if ($authoritativeUnit === null) {
-    if ($clientUnit === '') {
-        Response::error('Unit of measure could not be determined from master data. Please select a unit manually.', 422);
-    }
-    $authoritativeUnit = UnitService::normalize($clientUnit);
+if ($expectedForHu) {
+    $authoritativeUnit = $expectedForHu['unit'];
+} else {
+    $authoritativeUnit = resolve_part($partNumber, $clientUnit)['unit'];
 }
 
 $validation = UnitService::validateQuantity($rawQuantity, $authoritativeUnit);

@@ -65,12 +65,10 @@ try {
         if ($huInSap) {
             Response::error('The Part Number of this HU comes from SAP and cannot be changed. If the HU was wrong, delete the line and scan the correct HU.', 422);
         }
-        $master = StockLookupService::findPartByNumber($newPn);
-        if (!$master) {
-            Response::error("Part Number \"$newPn\" is not in master data.", 422);
-        }
-        $partNumber = $master['part_number'];
-        $unit = $master['unit'];
+        // New part number not in the stock file: keep the line's unit unless one is sent.
+        $part = resolve_part($newPn, trim((string)($data['unit'] ?? '')) ?: (string)$unit);
+        $partNumber = $part['part_number'];
+        $unit = $part['unit'];
     }
 
     $validation = UnitService::validateQuantity($data['quantity'] ?? (float)$row['quantity'], $unit);
