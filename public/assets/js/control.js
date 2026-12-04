@@ -32,6 +32,7 @@ async function openAddress(code) {
     document.getElementById('addressView').style.display = 'block';
     document.getElementById('addrTitle').textContent = 'ADDRESS: ' + data.address.code;
     document.getElementById('observations').value = data.address.control_observations || '';
+    setDetailsVisible(false);
     renderLines(data.lines, data.summary);
   } catch (e) {
     alert(e.message);
@@ -66,9 +67,23 @@ function qtyCell(pn, qty, unit) {
   return `${escapeHtml(pn)} — <b>${escapeHtml(formatQty(qty))}</b> ${escapeHtml(unit)}`;
 }
 
+// HU lines are for corrections: hidden by default, and they stay open while
+// correcting the same address (refreshes keep the current choice).
+function setDetailsVisible(show) {
+  document.getElementById('detailsCard').style.display = show ? 'block' : 'none';
+  document.getElementById('detailsToggle').textContent = show ? 'Hide HU details' : 'Show HU details (for correction)';
+}
+
+function toggleDetails() {
+  setDetailsVisible(document.getElementById('detailsCard').style.display === 'none');
+}
+
 function renderLines(lines, summary) {
   document.getElementById('addrSummary').textContent =
-    `${summary.match} matching · ${summary.issues} issue(s) · ${summary.total} line(s) total`;
+    `${summary.match} matching · ${summary.issues} issue(s) · ${summary.total} HU line(s)`;
+  document.getElementById('pnSummary').innerHTML = lines.length
+    ? pnSummaryTable(lines)
+    : '<p class="text-muted mt-0">No SAP stock and nothing counted at this address.</p>';
   currentLines = [];
   const body = document.getElementById('linesBody');
   body.innerHTML = lines.map(l => {

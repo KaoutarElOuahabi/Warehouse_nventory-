@@ -40,6 +40,10 @@ $user = Auth::requireRole('control', 'admin');
       <div id="addrSummary" class="hint"></div>
     </div>
     <div class="card" style="overflow-x:auto">
+      <div id="pnSummary"></div>
+      <button class="btn-secondary btn-block" style="margin-top:12px" id="detailsToggle" onclick="toggleDetails()">Show HU details (for correction)</button>
+    </div>
+    <div class="card" style="overflow-x:auto;display:none" id="detailsCard">
       <table id="linesTable">
         <thead>
           <tr><th>HU</th><th>Expected</th><th>Physical</th><th>Status</th><th></th></tr>

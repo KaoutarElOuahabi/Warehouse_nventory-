@@ -91,6 +91,32 @@ function formatQty(value) {
   return n.toLocaleString(undefined, { useGrouping: false, maximumFractionDigits: 4 });
 }
 
+// One row per part number for an address: SAP total vs counted total, from the
+// HU comparison lines. Used by the Admin address popup and the Control screen.
+function pnSummaryTable(lines) {
+  const byPn = new Map();
+  const pnRow = (pn, unit) => {
+    if (!byPn.has(pn)) byPn.set(pn, { pn, unit, sap: 0, counted: 0 });
+    const r = byPn.get(pn);
+    if (!r.unit) r.unit = unit;
+    return r;
+  };
+  for (const l of lines) {
+    if (l.expected_quantity !== null && l.expected_quantity !== undefined) pnRow(l.expected_part_number, l.expected_unit).sap += Number(l.expected_quantity);
+    if (l.physical_quantity !== null && l.physical_quantity !== undefined) pnRow(l.physical_part_number, l.physical_unit).counted += Number(l.physical_quantity);
+  }
+  const round = (v) => Math.round(v * 10000) / 10000;
+  const rows = [...byPn.values()].map(r => {
+    const unit = escapeHtml(r.unit || '');
+    const diff = round(r.counted - r.sap);
+    const result = diff === 0 ? '<span class="hint-ok">OK</span>'
+      : `<b style="color:#fca5a5">${diff > 0 ? '+' : ''}${escapeHtml(formatQty(diff))} ${unit}</b>`;
+    return `<tr><td>${escapeHtml(r.pn || '')}</td><td>${escapeHtml(formatQty(round(r.sap)))} ${unit}</td>`
+      + `<td>${escapeHtml(formatQty(round(r.counted)))} ${unit}</td><td>${result}</td></tr>`;
+  }).join('');
+  return `<table><thead><tr><th>Part number</th><th>SAP total</th><th>Counted total</th><th>Difference</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str).replace(/[&<>"']/g, (m) => ({

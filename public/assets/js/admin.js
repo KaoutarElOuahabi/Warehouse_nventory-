@@ -511,37 +511,12 @@ async function viewAddress(code) {
       <td>${escapeHtml(STATUS_TEXT[l.status] || l.status)}${l.action ? `<div class="hint">${escapeHtml(l.action)}</div>` : ''}</td>
     </tr>`).join('');
 
-  // Control view: one line per part number, SAP total vs counted total.
-  const byPn = new Map();
-  const pnRow = (pn, unit) => {
-    if (!byPn.has(pn)) byPn.set(pn, { pn, unit, sap: 0, counted: 0 });
-    const r = byPn.get(pn);
-    if (!r.unit) r.unit = unit;
-    return r;
-  };
-  for (const l of data.lines) {
-    if (l.expected_quantity !== null) pnRow(l.expected_part_number, l.expected_unit).sap += Number(l.expected_quantity);
-    if (l.physical_quantity !== null) pnRow(l.physical_part_number, l.physical_unit).counted += Number(l.physical_quantity);
-  }
-  const round = (v) => Math.round(v * 10000) / 10000;
-  const pnLines = [...byPn.values()].map(r => {
-    const diff = round(r.counted - r.sap);
-    const result = diff === 0 ? '<span class="hint-ok">OK</span>'
-      : `<b style="color:#fca5a5">${diff > 0 ? '+' : ''}${escapeHtml(formatQty(diff))} ${escapeHtml(r.unit || '')}</b>`;
-    return `<tr>
-      <td>${escapeHtml(r.pn)}</td>
-      <td>${escapeHtml(formatQty(round(r.sap)))} ${escapeHtml(r.unit || '')}</td>
-      <td>${escapeHtml(formatQty(round(r.counted)))} ${escapeHtml(r.unit || '')}</td>
-      <td>${result}</td>
-    </tr>`;
-  }).join('');
-
   const modal = document.createElement('div');
   modal.className = 'modal-backdrop';
   modal.innerHTML = `<div class="modal" style="max-width:700px">
     <h3 class="mt-0">${escapeHtml(code)} — ${escapeHtml(ADDRESS_STATUS_TEXT[data.address.status] || data.address.status)}</h3>
     ${data.lines.length ? `
-    <table><thead><tr><th>Part number</th><th>SAP total</th><th>Counted total</th><th>Difference</th></tr></thead><tbody>${pnLines}</tbody></table>
+    ${pnSummaryTable(data.lines)}
     <button class="btn-secondary btn-block" style="margin-top:14px" data-act="details">Show HU details (for correction)</button>
     <div data-details style="display:none;margin-top:10px">
       <table><thead><tr><th>HU</th><th>SAP (PN — qty)</th><th>Counted (PN — qty)</th><th>Status</th></tr></thead><tbody>${lines}</tbody></table>
