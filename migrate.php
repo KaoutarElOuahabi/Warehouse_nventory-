@@ -38,6 +38,30 @@ try {
         $pdo->exec($statement . ';');
     }
 
+    // First admin, only when the database has no active admin (first deploy, or
+    // every admin deactivated). Existing users are never touched, so a password
+    // changed in the app survives redeploys. Password: ADMIN_PASSWORD env var,
+    // or a random one printed once to the deploy log.
+    $activeAdmins = (int)$pdo->query("SELECT COUNT(*) c FROM users WHERE role = 'admin' AND active = 1")->fetch()['c'];
+    if ($activeAdmins === 0) {
+        $adminUser = getenv('ADMIN_USERNAME') ?: 'admin';
+        $adminPass = getenv('ADMIN_PASSWORD') ?: '';
+        $generated = $adminPass === '';
+        if ($generated) {
+            $adminPass = bin2hex(random_bytes(9));
+        }
+        $stmt = $pdo->prepare(
+            "INSERT INTO users (username, password_hash, full_name, role, active)
+             VALUES (?, ?, 'Admin User', 'admin', 1)
+             ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), role = 'admin', active = 1"
+        );
+        $stmt->execute([$adminUser, password_hash($adminPass, PASSWORD_DEFAULT)]);
+        echo "No active admin found: created/re-enabled admin user \"$adminUser\".\n";
+        echo $generated
+            ? "Its password is: $adminPass  (log in and change it in Admin > Users, or set ADMIN_PASSWORD before the first deploy)\n"
+            : "Its password is the ADMIN_PASSWORD environment variable.\n";
+    }
+
     // physical_counts may already exist from before this uniqueness guard was
     // introduced (CREATE TABLE IF NOT EXISTS above is a no-op on it in that
     // case). Add it here so two concurrent submits for the same address+HU

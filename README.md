@@ -60,6 +60,14 @@ That's it — the app is ready for the floor. Data Entry users should open
 the site on their phones (camera access requires HTTPS, which most hosts
 provide by default via Let's Encrypt).
 
+## First admin on Railway
+
+Each deploy runs `migrate.php`. It creates an `admin` user only when the
+database has no active admin, and never changes existing users, so a
+password changed in Admin → Users stays after redeploys. Set the
+`ADMIN_PASSWORD` variable (and optionally `ADMIN_USERNAME`) before the
+first deploy, or read the generated password once in the deploy log.
+
 ## Notes on how it works
 
 - **Blind counting** is enforced server-side: the Data Entry API endpoints
