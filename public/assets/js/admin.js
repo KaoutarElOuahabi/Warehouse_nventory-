@@ -293,9 +293,14 @@ function rowsFromWorkbook(bytes) {
   // Codes come from the displayed text (keeps leading zeros like "000123"),
   // quantities from the real cell value (a "2,000"-formatted cell must stay
   // 2000, not become the text "2,000").
-  const textRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
-  const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true });
-  const headers = (XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })[0] || []).map(String);
+  // SAP exports can start with title/blank lines: read from the real header row.
+  const grid = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: false, blankrows: true });
+  const hIdx = findHeaderRow(grid);
+  const range = XLSX.utils.decode_range(sheet['!ref'] || 'A1');
+  range.s.r += hIdx;
+  const textRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false, range });
+  const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true, range });
+  const headers = (grid[hIdx] || []).map(String);
   return applyDefaultUnit(textRows.map((r, i) => {
     const t = normalizeRow(r);
     const raw = normalizeRow(rawRows[i] || {});
@@ -314,9 +319,15 @@ function rowsFromWorkbook(bytes) {
 // which splits the quantity into two cells: when Quantity is the last column and
 // a row has exactly one extra numeric cell, the two are joined back into 1.2.
 function rowsFromCsv(text) {
-  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim() !== '');
+  // Skip blank lines and SAP list rulers ("-----"), then start at the header row.
+  let lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim() !== '' && !/^[\s|\-]+$/.test(l));
   if (!lines.length) return [];
-  const sep = (lines[0].split(';').length > lines[0].split(',').length) ? ';' : ',';
+  const sepOf = (l) => ['\t', '|', ';', ','].reduce((best, s) => (l.split(s).length > l.split(best).length ? s : best), ',');
+  const hIdx = findHeaderRow(lines.map(l => l.split(sepOf(l))));
+  lines = lines.slice(hIdx);
+  const sep = sepOf(lines[0]);
+  // SAP "|" lists frame each line with a leading and trailing "|".
+  if (sep === '|') lines = lines.map(l => l.trim().replace(/^\|/, '').replace(/\|$/, ''));
   const split = (line) => {
     const out = []; let cur = ''; let q = false;
     for (let i = 0; i < line.length; i++) {
@@ -359,9 +370,20 @@ const IMPORT_HEADERS = {
   hu: ['hu', 'handlingunit', 'handlingunitcode', 'storageunit'],
   part_number: ['partnumber', 'pn', 'partno', 'material'],
   unit: ['unit', 'uom', 'unitofmeasure', 'baseunitofmeasure', 'baseunit', 'bun'],
-  quantity: ['quantity', 'qty', 'qte', 'totalstock', 'availablestock'],
+  quantity: ['quantity', 'qty', 'qte', 'totalstock', 'availablestock', 'availstock'],
 };
 const normHeader = (k) => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// Index of the first row (among the first 30) that names an address column and
+// an HU or part-number column; 0 if none does (the server then reports errors).
+function findHeaderRow(rows) {
+  const has = (cells, field) => cells.some(c => IMPORT_HEADERS[field].includes(normHeader(c)));
+  for (let i = 0; i < Math.min(rows.length, 30); i++) {
+    const cells = rows[i] || [];
+    if (has(cells, 'address') && (has(cells, 'hu') || has(cells, 'part_number'))) return i;
+  }
+  return 0;
+}
 
 function normalizeRow(r) {
   // tolerant header matching: Address / address / ADDRESS, "Part Number" / PN, etc.
@@ -404,7 +426,7 @@ function renderPreview(data) {
   const box = document.getElementById('importPreview');
   let html = `<div class="banner ${data.error_count ? 'warn' : 'ok'}">${data.valid_rows} valid stock row(s), ${data.empty_bins || 0} empty bin(s), ${data.error_count} rejected row(s)</div>`;
   if (unitDefaulted) {
-    html += '<div class="banner warn">No unit column in this file: every line is imported as <b>PCS</b> (whole numbers only). For KG / M / L items, add "Base Unit of Measure" to the LX03 layout in SAP.</div>';
+    html += '<div class="banner warn">No unit column in this file: every line is imported as <b>PCS</b> (whole numbers only). For KG / M / L items, add the BUn (Base Unit of Measure) column to the LX03 layout in SAP.</div>';
   }
   if (data.errors.length) {
     html += '<div class="card" style="max-height:200px;overflow:auto"><b>Rejected rows (not imported)</b><ul>' + data.errors.map(e => `<li>${escapeHtml(e)}</li>`).join('') + '</ul></div>';

@@ -85,8 +85,8 @@ $user = Auth::requireRole('admin');
   <div id="tab-import" class="tab-panel" style="display:none">
     <div class="card">
       <h3 class="mt-0">Upload stock file</h3>
-      <p class="hint">Upload the <b>SAP LX03 extraction</b> as it is (Excel). Used columns: <b>Storage Bin</b> (address), <b>Storage Unit</b> (HU), <b>Material</b>, <b>Total Stock</b> and <b>Base Unit of Measure</b>; the other LX03 columns are ignored.
-        Without a unit column every line is imported as PCS (whole numbers), so add "Base Unit of Measure" to the LX03 layout for KG / M / L items.
+      <p class="hint">Upload the <b>SAP LX03 extraction</b> as it is (Excel). Used columns: <b>StorageBin</b> (address), <b>Storage Unit</b> (HU), <b>Material</b>, <b>BUn</b> (unit) and <b>Total Stock</b>; the other LX03 columns are ignored and the column order does not matter.
+        Without a BUn column every line is imported as PCS (whole numbers), so keep BUn in the LX03 layout for KG / M / L items.
         The older layout <b>Address, HU, Part Number, Unit, Quantity</b> still works. Accepts .xlsx, .xls, .csv.
         A row with only a bin (no HU, material or stock) registers an <b>empty bin</b>, so it can be counted too.
         <a href="/templates/stock_import_template.csv" download>Download template</a></p>
