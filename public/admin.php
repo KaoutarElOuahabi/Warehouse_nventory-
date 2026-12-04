@@ -74,6 +74,12 @@ $user = Auth::requireRole('admin');
       <input type="text" id="resetConfirm" placeholder='Type RESET to confirm'>
       <button class="btn-danger btn-block" style="margin-top:10px" onclick="resetCycle()">Reset counting cycle</button>
     </div>
+    <div class="card">
+      <h3 class="mt-0">Reset the app (counts + uploaded stock)</h3>
+      <p class="hint">Removes ALL physical counts, the uploaded stock, the address list and part numbers, so you can start again with a new upload. Users and the audit trail are kept. Export the results first if you need them. This cannot be undone.</p>
+      <input type="text" id="resetAllConfirm" placeholder='Type RESET ALL to confirm'>
+      <button class="btn-danger btn-block" style="margin-top:10px" onclick="resetAll()">Reset counts and uploaded stock</button>
+    </div>
   </div>
 
   <div id="tab-import" class="tab-panel" style="display:none">

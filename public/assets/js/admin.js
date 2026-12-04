@@ -186,6 +186,18 @@ async function resetCycle() {
   } catch (e) { alert(e.message); }
 }
 
+async function resetAll() {
+  const input = document.getElementById('resetAllConfirm');
+  if (input.value.trim() !== 'RESET ALL') { alert('Type RESET ALL to confirm.'); return; }
+  if (!confirm('This will delete ALL counts AND the uploaded stock, addresses and part numbers. Continue?')) return;
+  try {
+    const r = (await apiPost('/api/admin/reset_all.php', { confirm: 'RESET ALL' })).removed;
+    alert(`Done. Removed ${r.physical_counts} count line(s), ${r.expected_stock} stock line(s), ${r.addresses} address(es) and ${r.part_numbers} part number(s). Upload a new stock file to start again.`);
+    input.value = '';
+    loadDashboard();
+  } catch (e) { alert(e.message); }
+}
+
 // ---------- Results export (Excel) ----------
 const STATUS_TEXT = {
   MATCH: 'Match', QUANTITY_DIFFERENCE: 'Quantity difference', PN_DIFFERENCE: 'Part number difference',
