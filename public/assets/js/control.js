@@ -10,6 +10,14 @@ let currentAddress = null;
 
 async function loadQueue() {
   const data = await apiGet('/api/control/queue.php');
+  const recount = data.recount || [];
+  document.getElementById('recountSection').style.display = recount.length ? 'block' : 'none';
+  document.getElementById('recountTitle').textContent = `SENT BACK FOR RECOUNT — ${recount.length} (waiting for the counter)`;
+  document.getElementById('recountList').innerHTML = recount.map(a => `
+    <div class="list-item" onclick="openAddress('${escapeHtml(a.code)}')">
+      <span><span class="code">${escapeHtml(a.code)}</span><br><span class="meta">${escapeHtml(a.note)}</span></span>
+      <span class="meta">${escapeHtml(String(a.at || '').slice(5, 16))}</span>
+    </div>`).join('');
   document.getElementById('queueTitle').textContent = `CONTROL REQUIRED — ${data.count} ADDRESS${data.count === 1 ? '' : 'ES'}`;
   const list = document.getElementById('queueList');
   if (!data.count) {
@@ -33,7 +41,66 @@ async function openAddress(code) {
     document.getElementById('addrTitle').textContent = 'ADDRESS: ' + data.address.code;
     document.getElementById('observations').value = data.address.control_observations || '';
     setDetailsVisible(false);
+    renderAddressState(data.address);
     renderLines(data.lines, data.summary);
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+// Finished addresses are read-only until reopened; addresses sent back for
+// recount wait for the counter. Anything else can be corrected here.
+let addressState = { finished: false, recount: false };
+const STATE_TEXT = {
+  NOT_STARTED: 'Not counted yet', IN_PROGRESS: 'Counting in progress',
+  COMPLETED_OK: 'Completed OK (no control needed)', COMPLETED_CONTROL_REQUIRED: 'Waiting for Control',
+  CONTROL_IN_PROGRESS: 'Control in progress', CONTROLLED: 'Controlled',
+};
+
+function renderAddressState(a) {
+  addressState = { finished: !!a.finished, recount: !!a.recount_note };
+  const note = document.getElementById('addrStatusNote');
+  const when = (v) => escapeHtml(String(v || '').slice(0, 16));
+  if (a.finished) {
+    const who = a.status === 'CONTROLLED'
+      ? `Controlled by ${escapeHtml(a.controlled_by || '?')} · ${when(a.controlled_at)}`
+      : `Completed by ${escapeHtml(a.completed_by || '?')} · ${when(a.completed_at)}`;
+    note.innerHTML = `<div class="banner ok" style="margin-top:10px;font-weight:500;font-size:.95rem;text-align:left">
+        <b>${escapeHtml(STATE_TEXT[a.status])}</b> — ${who}<br>
+        This address is finished. To change it, reopen it first.
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+          <button class="btn-primary btn-sm" onclick="reopenAddress('correct')">✎ Reopen for correction</button>
+          <button class="btn-secondary btn-sm" onclick="reopenAddress('recount')">↩ Send back for recount</button>
+        </div></div>`;
+  } else if (a.recount_note) {
+    note.innerHTML = `<div class="banner warn" style="margin-top:10px;font-weight:500;font-size:.95rem;text-align:left">
+        <b>Sent back for recount</b> · ${when(a.recount_at)}<br>${escapeHtml(a.recount_note)}<br>
+        <span class="hint">Waiting for the counter to complete it again.</span></div>`;
+  } else {
+    note.innerHTML = `<div class="hint">Status: ${escapeHtml(STATE_TEXT[a.status] || a.status)}</div>`;
+  }
+  const editable = !a.finished && !a.recount_note;
+  document.getElementById('addCard').style.display = a.finished ? 'none' : 'block';
+  document.getElementById('validateCard').style.display = editable ? 'block' : 'none';
+  document.getElementById('recountBtn').style.display =
+    ['COMPLETED_CONTROL_REQUIRED', 'CONTROL_IN_PROGRESS'].includes(a.status) ? 'block' : 'none';
+}
+
+async function reopenAddress(mode) {
+  const question = mode === 'recount'
+    ? 'SEND BACK FOR RECOUNT\nWhat must the counter check or recount? (shown to the counter)'
+    : 'REOPEN FOR CORRECTION\nWhy are you reopening this address? (kept in the audit trail)';
+  const reason = prompt(question, '');
+  if (reason === null) return;
+  if (reason.trim().length < 3) { alert('Please give a reason.'); return; }
+  try {
+    await apiPost('/api/control/reopen.php', { address_code: currentAddress, mode, reason: reason.trim() });
+    if (mode === 'recount') {
+      alert(`Address ${currentAddress} sent back to counting. The counter sees your note in "My addresses".`);
+      backToQueue();
+    } else {
+      await openAddress(currentAddress);
+    }
   } catch (e) {
     alert(e.message);
   }
@@ -96,7 +163,7 @@ function renderLines(lines, summary) {
     const huLabel = escapeHtml(l.hu || '') + (l.hu_not_available ? `${l.hu ? '<br>' : ''}<span class="hint">(no HU label)</span>` : '') || '—';
     const pNote = palletNote(l);
     let actions = '';
-    if (l.status !== 'MATCH') {
+    if (l.status !== 'MATCH' && !addressState.finished) {
       const i = currentLines.push(l) - 1;
       if (l.physical_id) {
         actions += `<button class="btn-secondary btn-sm" data-act="edit" data-i="${i}">Edit</button> `;

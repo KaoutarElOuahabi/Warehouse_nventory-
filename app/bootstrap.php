@@ -138,3 +138,14 @@ function resolve_part(string $partNumber, string $clientUnit): array
     }
     return ['part_number' => $master['part_number'] ?? $partNumber, 'unit' => $unit, 'in_master' => false];
 }
+
+/** Full name of a user id ('' when none). */
+function user_name($id): string
+{
+    if (!$id) {
+        return '';
+    }
+    $stmt = \App\Core\Database::connection()->prepare('SELECT full_name FROM users WHERE id = ?');
+    $stmt->execute([(int)$id]);
+    return (string)($stmt->fetchColumn() ?: '');
+}

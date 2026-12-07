@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS addresses (
     controlled_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
     controlled_at DATETIME NULL,
     control_observations TEXT NULL,
+    recount_note TEXT NULL,
+    recount_by INTEGER NULL,
+    recount_at DATETIME NULL,
+    recount_for INTEGER NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

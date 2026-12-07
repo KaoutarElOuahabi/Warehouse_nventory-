@@ -38,7 +38,7 @@ $result = ComparisonService::compareAddress((int)$address['id']);
 AddressService::setStatus((int)$address['id'], $result['requires_control'] ? 'COMPLETED_CONTROL_REQUIRED' : 'COMPLETED_OK', [
     'completed_by' => $user['id'],
     'completed_at' => \App\Core\Database::now(),
-]);
+] + AddressService::recountCleared());
 
 AuditService::log(
     'address',

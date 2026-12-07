@@ -20,6 +20,7 @@ try {
         Response::ok(['rows' => [], 'address_status' => null, 'locked' => false]);
     }
     $locked = AddressService::isLockedForEntry($address);
+    $recount = AddressService::recountPending($address);
 
     $pdo = Database::connection();
     $stmt = $pdo->prepare(
@@ -45,12 +46,15 @@ try {
             'entered_at' => $r['entered_at'],
             'entered_by_name' => $r['entered_by_name'],
             'own' => $own,
-            'can_edit' => !$locked && ($own || $user['role'] !== 'entry'),
+            'can_edit' => !$locked && ($own || $recount || $user['role'] !== 'entry'),
             'pn_editable' => !$huInSap,
         ];
     }
 
-    Response::ok(['rows' => $rows, 'address_status' => $address['status'], 'locked' => $locked]);
+    Response::ok([
+        'rows' => $rows, 'address_status' => $address['status'], 'locked' => $locked,
+        'recount_note' => $recount ? $address['recount_note'] : null,
+    ]);
 } catch (\Throwable $e) {
     error_log('[inventory-app] my_counts failed: ' . $e->getMessage());
     Response::error('Could not load the physical counts.', 500);

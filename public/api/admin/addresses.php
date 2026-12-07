@@ -15,7 +15,7 @@ Auth::requireRole('admin');
 
 $status = trim((string)($_GET['status'] ?? ''));
 
-$sql = "SELECT a.id, a.code, a.status, a.known_in_stock,
+$sql = "SELECT a.id, a.code, a.status, a.known_in_stock, a.recount_note,
                COALESCE(es.sap_hus, 0) AS sap_hus,
                COALESCE(es.sap_pns, 0) AS sap_pns,
                COALESCE(pc.counted_lines, 0) AS counted_lines
@@ -44,6 +44,7 @@ $addresses = array_map(static function ($r) {
     return [
         'code' => $r['code'],
         'status' => $r['status'],
+        'recount' => $r['status'] === 'IN_PROGRESS' && $r['recount_note'] !== null,
         'in_stock_file' => (int)$r['known_in_stock'] === 1 || (int)$r['sap_hus'] > 0,
         'sap_hus' => (int)$r['sap_hus'],
         'sap_pns' => (int)$r['sap_pns'],

@@ -28,6 +28,9 @@ try {
         Response::error('Address not found.', 404);
     }
     $addressId = (int)$address['id'];
+    if (AddressService::isFinished($address)) {
+        Response::error(AddressService::finishedMessage($address), 409);
+    }
     $pdo = Database::connection();
 
     switch ($action) {

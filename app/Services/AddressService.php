@@ -56,6 +56,30 @@ class AddressService
         return in_array($address['status'], ['CONTROL_IN_PROGRESS', 'CONTROLLED'], true);
     }
 
+    /** Final result (OK or controlled): Control must reopen it before anything changes. */
+    public static function isFinished(array $address): bool
+    {
+        return in_array($address['status'], ['CONTROLLED', 'COMPLETED_OK'], true);
+    }
+
+    public static function finishedMessage(array $address): string
+    {
+        $what = $address['status'] === 'CONTROLLED' ? 'already controlled' : 'completed OK';
+        return "Address {$address['code']} is $what. Reopen it first (Reopen for correction, or Send back for recount).";
+    }
+
+    /** Control sent the address back to counting and the counter has not completed it again yet. */
+    public static function recountPending(array $address): bool
+    {
+        return $address['status'] === 'IN_PROGRESS' && trim((string)($address['recount_note'] ?? '')) !== '';
+    }
+
+    /** Columns to clear once the recount is done (address completed again). */
+    public static function recountCleared(): array
+    {
+        return ['recount_note' => null, 'recount_by' => null, 'recount_at' => null, 'recount_for' => null];
+    }
+
     public static function lockedMessage(array $address): string
     {
         return $address['status'] === 'CONTROLLED'

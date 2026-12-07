@@ -498,7 +498,7 @@ function renderAddresses() {
     <div class="list-item" onclick="viewAddress('${escapeHtml(a.code)}')">
       <span><span class="code">${escapeHtml(a.code)}</span>${warn}<br>
         <span class="meta">${escapeHtml([sap, counted].filter(Boolean).join(' · '))}</span></span>
-      <span class="meta">${escapeHtml(ADDRESS_STATUS_TEXT[a.status] || a.status)}</span>
+      <span class="meta">${a.recount ? 'Recount requested' : escapeHtml(ADDRESS_STATUS_TEXT[a.status] || a.status)}</span>
     </div>`;
   }).join('');
 }
@@ -512,10 +512,30 @@ async function viewAddress(code) {
       <td>${escapeHtml(STATUS_TEXT[l.status] || l.status)}${l.action ? `<div class="hint">${escapeHtml(l.action)}</div>` : ''}</td>
     </tr>`).join('');
 
+  const addr = data.address;
+  const st = addr.status;
+  const recountPending = st === 'IN_PROGRESS' && addr.recount_note;
+  const canCorrect = st === 'CONTROLLED' || st === 'COMPLETED_OK';
+  const canRecount = ['COMPLETED_OK', 'COMPLETED_CONTROL_REQUIRED', 'CONTROL_IN_PROGRESS', 'CONTROLLED'].includes(st);
+  const EVENTS = {
+    completed_by_entry: 'Completed by counter', control_validated: 'Validated by Control',
+    sent_back_for_recount: 'Sent back for recount', reopened_for_correction: 'Reopened for correction',
+  };
+  const events = (data.history || []).filter(h => EVENTS[h.action]).map(h =>
+    `<li><b>${escapeHtml(String(h.created_at || '').slice(0, 16))}</b> · ${escapeHtml(EVENTS[h.action])} · ${escapeHtml(h.actor_name || '')}`
+    + `${h.notes && h.action !== 'completed_by_entry' ? ` — <i>${escapeHtml(h.notes)}</i>` : ''}</li>`).join('');
+  const actions = (canCorrect || canRecount) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      ${canCorrect ? '<button class="btn-primary btn-sm" data-act="correct">✎ Reopen for correction</button>' : ''}
+      ${canRecount ? '<button class="btn-secondary btn-sm" data-act="recount">↩ Send back for recount</button>' : ''}
+    </div>` : '';
+
   const modal = document.createElement('div');
   modal.className = 'modal-backdrop';
   modal.innerHTML = `<div class="modal" style="max-width:700px">
-    <h3 class="mt-0">${escapeHtml(code)} — ${escapeHtml(ADDRESS_STATUS_TEXT[data.address.status] || data.address.status)}</h3>
+    <h3 class="mt-0">${escapeHtml(code)} — ${recountPending ? 'Recount requested' : escapeHtml(ADDRESS_STATUS_TEXT[st] || st)}</h3>
+    ${recountPending ? `<div class="banner warn" style="font-weight:500;font-size:.95rem;text-align:left;margin-top:0">Sent back for recount: ${escapeHtml(addr.recount_note)}</div>` : ''}
+    ${actions}
+    ${events ? `<details style="margin:12px 0"><summary class="hint" style="cursor:pointer">History (${(data.history || []).filter(h => EVENTS[h.action]).length})</summary><ul class="hint" style="margin:6px 0 0 16px;padding:0">${events}</ul></details>` : ''}
     ${data.lines.length ? `
     ${pnSummaryTable(data.lines)}
     <button class="btn-secondary btn-block" style="margin-top:14px" data-act="details">Show HU details (for correction)</button>
@@ -533,6 +553,22 @@ async function viewAddress(code) {
       detailsBtn.textContent = show ? 'Hide HU details' : 'Show HU details (for correction)';
     });
   }
+  modal.querySelectorAll('[data-act="correct"],[data-act="recount"]').forEach(btn => btn.addEventListener('click', async () => {
+    const mode = btn.dataset.act;
+    const reason = prompt(mode === 'recount'
+      ? 'SEND BACK FOR RECOUNT\nWhat must the counter check or recount? (shown to the counter)'
+      : 'REOPEN FOR CORRECTION\nWhy are you reopening this address? (kept in the audit trail)\nIt goes to Control, to be corrected and validated again.', '');
+    if (reason === null) return;
+    if (reason.trim().length < 3) { alert('Please give a reason.'); return; }
+    try {
+      await apiPost('/api/control/reopen.php', { address_code: code, mode, reason: reason.trim() });
+      modal.remove();
+      if (typeof loadAddresses === 'function') loadAddresses();
+      viewAddress(code);
+    } catch (e) {
+      alert(e.message);
+    }
+  }));
   modal.querySelector('[data-act="close"]').addEventListener('click', () => modal.remove());
   modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
   document.body.appendChild(modal);

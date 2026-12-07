@@ -31,6 +31,10 @@ $user = Auth::requireRole('control', 'admin');
     </div>
     <h2 id="queueTitle">CONTROL REQUIRED</h2>
     <div id="queueList"></div>
+    <div id="recountSection" style="display:none">
+      <h2 id="recountTitle">SENT BACK FOR RECOUNT</h2>
+      <div id="recountList"></div>
+    </div>
   </div>
 
   <div id="addressView" style="display:none">
@@ -38,6 +42,7 @@ $user = Auth::requireRole('control', 'admin');
     <div class="card">
       <h2 class="mt-0" id="addrTitle"></h2>
       <div id="addrSummary" class="hint"></div>
+      <div id="addrStatusNote"></div>
     </div>
     <div class="card" style="overflow-x:auto">
       <div id="pnSummary"></div>
@@ -51,7 +56,7 @@ $user = Auth::requireRole('control', 'admin');
         <tbody id="linesBody"></tbody>
       </table>
     </div>
-    <div class="card">
+    <div class="card" id="addCard">
       <label class="mt-0">Add missing physical stock</label>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <input type="text" id="addHu" placeholder="HU (optional)" style="flex:1;min-width:100px">
@@ -60,10 +65,11 @@ $user = Auth::requireRole('control', 'admin');
       </div>
       <button class="btn-secondary btn-block" style="margin-top:10px" onclick="addPhysical()">+ Add</button>
     </div>
-    <div class="card">
+    <div class="card" id="validateCard">
       <label class="mt-0">Observations</label>
       <textarea id="observations" rows="3" placeholder="Notes about this control (optional)"></textarea>
       <button class="btn-success btn-block" style="margin-top:14px" onclick="validateAddress()">VALIDATE ADDRESS</button>
+      <button class="btn-secondary btn-block" style="margin-top:10px" id="recountBtn" onclick="reopenAddress('recount')">↩ SEND BACK FOR RECOUNT</button>
     </div>
   </div>
 

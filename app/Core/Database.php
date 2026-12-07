@@ -28,6 +28,12 @@ class Database
                 if ($cols && !in_array('pallet_hus', $cols, true)) {
                     $pdo->exec('ALTER TABLE physical_counts ADD COLUMN pallet_hus INTEGER NULL');
                 }
+                $addrCols = array_column($pdo->query('PRAGMA table_info(addresses)')->fetchAll(PDO::FETCH_ASSOC), 'name');
+                foreach (['recount_note' => 'TEXT', 'recount_by' => 'INTEGER', 'recount_at' => 'DATETIME', 'recount_for' => 'INTEGER'] as $col => $type) {
+                    if ($addrCols && !in_array($col, $addrCols, true)) {
+                        $pdo->exec("ALTER TABLE addresses ADD COLUMN $col $type NULL");
+                    }
+                }
             } else {
                 $host = $config['host'] ?? '127.0.0.1';
                 $port = (int)($config['port'] ?? 3306);

@@ -23,6 +23,12 @@ if (!$address) {
     Response::error('Address not found.', 404);
 }
 $addressId = (int)$address['id'];
+if (AddressService::isFinished($address)) {
+    Response::error(AddressService::finishedMessage($address), 409);
+}
+if (AddressService::recountPending($address)) {
+    Response::error("Address $code was sent back for recount. Wait until the counter completes it again.", 409);
+}
 
 $before = $address;
 $cmp = ComparisonService::compareAddress($addressId);

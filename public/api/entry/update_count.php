@@ -41,7 +41,7 @@ try {
     if (AddressService::isLockedForEntry($address)) {
         Response::error(AddressService::lockedMessage($address), 409);
     }
-    if ($user['role'] === 'entry' && (int)$row['entered_by'] !== (int)$user['id']) {
+    if ($user['role'] === 'entry' && (int)$row['entered_by'] !== (int)$user['id'] && !AddressService::recountPending($address)) {
         Response::error('You can only change lines you recorded yourself. Ask Control to correct this line.', 403);
     }
 

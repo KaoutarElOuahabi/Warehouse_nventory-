@@ -21,4 +21,14 @@ foreach ($addresses as $addr) {
     ];
 }
 
-Response::ok(['count' => count($out), 'addresses' => $out]);
+// Sent back to counting and not completed again yet (shown so Control can follow up).
+$recount = [];
+$stmt = \App\Core\Database::connection()->query(
+    "SELECT code, recount_note, recount_at FROM addresses
+     WHERE status = 'IN_PROGRESS' AND recount_note IS NOT NULL ORDER BY recount_at ASC"
+);
+foreach ($stmt->fetchAll() as $r) {
+    $recount[] = ['code' => $r['code'], 'note' => $r['recount_note'], 'at' => $r['recount_at']];
+}
+
+Response::ok(['count' => count($out), 'addresses' => $out, 'recount' => $recount]);

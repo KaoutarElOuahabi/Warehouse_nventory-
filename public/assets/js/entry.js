@@ -300,8 +300,10 @@ function renderMyAddresses() {
 
   const lines = myAddresses.reduce((sum, a) => sum + a.my_lines, 0);
   const open = myAddresses.filter(a => a.status === 'IN_PROGRESS').length;
+  const recount = myAddresses.filter(a => a.recount_note).length;
   document.getElementById('myAddressesSummary').textContent =
-    `${myAddresses.length} address(es) · ${lines} line(s)` + (open ? ` · ${open} not completed` : '');
+    `${myAddresses.length} address(es) · ${lines} line(s)` + (open ? ` · ${open} not completed` : '')
+    + (recount ? ` · ${recount} to recount` : '');
 
   const filterInput = document.getElementById('myAddressesFilter');
   filterInput.style.display = myAddresses.length > 8 ? 'block' : 'none';
@@ -309,23 +311,28 @@ function renderMyAddresses() {
   const shown = f ? myAddresses.filter(a => String(a.code).toUpperCase().includes(f)) : myAddresses;
 
   document.getElementById('myAddressesList').innerHTML = shown.map(a => {
-    const [cls, label] = MY_STATUS[a.status] || ['badge-muted', a.status];
+    const [cls, label] = a.recount_note ? ['badge-missing', 'RECOUNT'] : (MY_STATUS[a.status] || ['badge-muted', a.status]);
     const locked = a.status === 'CONTROL_IN_PROGRESS' || a.status === 'CONTROLLED';
     return `<div class="list-item${locked ? ' locked' : ''}" data-code="${escapeHtml(a.code)}">
       <span>
         <span class="code">${escapeHtml(a.code)}</span><br>
         <span class="meta">${a.my_lines} line(s) · ${escapeHtml(String(a.last_activity || '').slice(11, 16))}</span>
+        ${a.recount_note ? `<br><span class="meta" style="color:#fca5a5">Control: ${escapeHtml(a.recount_note)}</span>` : ''}
       </span>
       <span class="badge ${cls}">${label}</span>
     </div>`;
   }).join('') || '<div class="hint">No match.</div>';
 }
 
-function renderAddressStatus(status, locked) {
+function renderAddressStatus(status, locked, recountNote) {
   const note = document.getElementById('addressStatusNote');
   document.getElementById('confirmBtn').disabled = locked;
   document.getElementById('completeBtn').disabled = locked;
-  if (locked) {
+  if (recountNote) {
+    note.innerHTML = `<div class="banner err" style="font-weight:600;font-size:.95rem;text-align:left">↩ RECOUNT REQUESTED BY CONTROL<br>`
+      + `<span style="font-weight:500">${escapeHtml(recountNote)}</span><br>`
+      + `<span style="font-weight:400;font-size:.85rem">Correct the lines below (re-scan an HU to replace its count), then press COMPLETE ADDRESS again.</span></div>`;
+  } else if (locked) {
     note.innerHTML = '<div class="banner warn">Control is handling this address — lines can no longer be changed here.</div>';
   } else if (status === 'COMPLETED_OK' || status === 'COMPLETED_CONTROL_REQUIRED') {
     note.innerHTML = '<div class="banner ok" style="font-weight:600;font-size:.9rem">This address is already completed. You can still correct it — any change reopens it and you must press COMPLETE ADDRESS again.</div>';
@@ -702,7 +709,7 @@ async function refreshCounts(keepBanner = false) {
     const data = await apiGet('/api/entry/my_counts.php?address_code=' + encodeURIComponent(currentAddressCode));
     countRows = new Map(data.rows.map(r => [r.id, r]));
     document.getElementById('huCount').textContent = data.rows.length;
-    renderAddressStatus(data.address_status, data.locked);
+    renderAddressStatus(data.address_status, data.locked, data.recount_note);
     document.getElementById('recordedList').innerHTML = data.rows.map(r => `
       <div class="count-row">
         <div class="count-main">

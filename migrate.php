@@ -99,6 +99,17 @@ try {
         $pdo->exec('ALTER TABLE physical_counts ADD COLUMN pallet_hus INT NULL');
     }
 
+    // Recount requests: Control's reason, who asked, when, and the counter it goes back to.
+    foreach (['recount_note' => 'TEXT NULL', 'recount_by' => 'INT NULL', 'recount_at' => 'DATETIME NULL', 'recount_for' => 'INT NULL'] as $col => $def) {
+        $has = $pdo->query(
+            "SELECT COUNT(*) c FROM information_schema.columns
+             WHERE table_schema = DATABASE() AND table_name = 'addresses' AND column_name = '$col'"
+        )->fetch();
+        if ((int)$has['c'] === 0) {
+            $pdo->exec("ALTER TABLE addresses ADD COLUMN $col $def");
+        }
+    }
+
     // One HU, one stored form: 300xxxxxx (not 0300…/H300…/H0300…), so scans, counts and
     // the SAP comparison always match. UPDATE IGNORE leaves a count alone if the short
     // form is already counted at the same address (unique guard). Non-fatal.
